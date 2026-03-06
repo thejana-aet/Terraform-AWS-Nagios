@@ -51,18 +51,17 @@ a2ensite nagios
 # ── 5. Web admin password ─────────────────────────────────────────────────────
 htpasswd -bc /usr/local/nagios/etc/htpasswd.users nagiosadmin "${nagios_admin_password}"
 
-# ── 6. Compile Nagios plugins ─────────────────────────────────────────────────
-cd /tmp
-wget -q "https://github.com/nagios-plugins/nagios-plugins/releases/download/release-${plugins_version}/nagios-plugins-${plugins_version}.tar.gz"
-tar -xzf "nagios-plugins-${plugins_version}.tar.gz"
-cd "nagios-plugins-${plugins_version}"
+# ── 6. Install Nagios plugins via apt ────────────────────────────────────────
+apt-get install -y \
+  monitoring-plugins \
+  monitoring-plugins-basic \
+  monitoring-plugins-standard
 
-./configure --with-nagios-user=nagios --with-nagios-group=nagios
-make
-make install
+# ── 7. Fix plugin path in resource.cfg ───────────────────────────────────────
+sed -i 's|$USER1$=.*|$USER1$=/usr/lib/nagios/plugins|' /usr/local/nagios/etc/resource.cfg
 
-# ── 7. NRPE check command definitions ────────────────────────────────────────
-cat > /usr/local/nagios/etc/objects/nrpe_commands.cfg <<'EOF'
+# ── 8. NRPE check command definitions ────────────────────────────────────────
+tee /usr/local/nagios/etc/objects/nrpe_commands.cfg > /dev/null << 'NAGIOS_EOF'
 define command {
   command_name  check_nrpe
   command_line  $USER1$/check_nrpe -H $HOSTADDRESS$ -c $ARG1$
@@ -72,20 +71,88 @@ define command {
   command_name  check_nrpe_args
   command_line  $USER1$/check_nrpe -H $HOSTADDRESS$ -c $ARG1$ -a $ARG2$
 }
-EOF
+NAGIOS_EOF
 
-# ── 8. Register configs in nagios.cfg ─────────────────────────────────────────
+# ── 9. Jenkins host & service config ─────────────────────────────────────────
+tee /usr/local/nagios/etc/objects/jenkins.cfg > /dev/null << 'NAGIOS_EOF'
+define host {
+  use                   linux-server
+  host_name             jenkins-node
+  alias                 Jenkins Server
+  address               JENKINS_IP_PLACEHOLDER
+  max_check_attempts    5
+  check_period          24x7
+  notification_interval 30
+  notification_period   24x7
+}
+
+define service {
+  use                   generic-service
+  host_name             jenkins-node
+  service_description   PING
+  check_command         check_ping!100.0,20%!500.0,60%
+}
+
+define service {
+  use                   generic-service
+  host_name             jenkins-node
+  service_description   SSH
+  check_command         check_ssh
+}
+
+define service {
+  use                   generic-service
+  host_name             jenkins-node
+  service_description   CPU Load
+  check_command         check_nrpe!check_load
+}
+
+define service {
+  use                   generic-service
+  host_name             jenkins-node
+  service_description   Disk Usage
+  check_command         check_nrpe!check_disk
+}
+
+define service {
+  use                   generic-service
+  host_name             jenkins-node
+  service_description   Memory Usage
+  check_command         check_nrpe!check_mem
+}
+
+define service {
+  use                   generic-service
+  host_name             jenkins-node
+  service_description   Total Processes
+  check_command         check_nrpe!check_total_procs
+}
+
+define service {
+  use                   generic-service
+  host_name             jenkins-node
+  service_description   Jenkins Service
+  check_command         check_http!-H JENKINS_IP_PLACEHOLDER -p 8080 -u /login
+}
+NAGIOS_EOF
+
+sed -i "s|JENKINS_IP_PLACEHOLDER|${jenkins_ip}|g" /usr/local/nagios/etc/objects/jenkins.cfg
+
+# ── 10. Register configs in nagios.cfg ───────────────────────────────────────
 NAGIOS_CFG="/usr/local/nagios/etc/nagios.cfg"
 
 grep -q "nrpe_commands.cfg" "$NAGIOS_CFG" || \
   echo "cfg_file=/usr/local/nagios/etc/objects/nrpe_commands.cfg" >> "$NAGIOS_CFG"
 
-# ── 9. Permissions ────────────────────────────────────────────────────────────
+grep -q "jenkins.cfg" "$NAGIOS_CFG" || \
+  echo "cfg_file=/usr/local/nagios/etc/objects/jenkins.cfg" >> "$NAGIOS_CFG"
+
+# ── 11. Permissions ───────────────────────────────────────────────────────────
 chown -R nagios:nagios /usr/local/nagios
 chown -R nagios:nagcmd /usr/local/nagios/var/rw
 chmod g+x /usr/local/nagios/var/rw
 
-# ── 10. Start services ────────────────────────────────────────────────────────
+# ── 12. Start services ────────────────────────────────────────────────────────
 systemctl daemon-reload
 systemctl enable apache2 nagios
 systemctl restart apache2

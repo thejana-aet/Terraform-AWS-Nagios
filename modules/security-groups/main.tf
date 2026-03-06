@@ -68,6 +68,14 @@ resource "aws_security_group" "monitored_instance" {
     security_groups = [aws_security_group.nagios_server.id]
   }
 
+  ingress {
+    description     = "ICMP ping from Nagios server"
+    from_port       = -1
+    to_port         = -1
+    protocol        = "icmp"
+    security_groups = [aws_security_group.nagios_server.id]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
