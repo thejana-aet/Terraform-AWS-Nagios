@@ -94,6 +94,6 @@ variable "tags" {
   type        = map(string)
   default = {
     ManagedBy = "terraform"
-    OS        = "AmazonLinux2"
+    OS        = "Ubuntu-24.04"
   }
 }

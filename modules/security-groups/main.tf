@@ -60,6 +60,14 @@ resource "aws_security_group" "monitored_instance" {
     cidr_blocks = var.http_allowed_cidrs
   }
 
+  ingress {
+    description     = "NRPE from Nagios server"
+    from_port       = 5666
+    to_port         = 5666
+    protocol        = "tcp"
+    security_groups = [aws_security_group.nagios_server.id]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0

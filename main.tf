@@ -47,6 +47,8 @@ module "monitored_instance" {
   subnet_id          = module.vpc.public_subnet_id
   security_group_ids = [module.security_groups.monitored_instance_sg_id]
   root_volume_size   = var.monitored_root_volume_size
-  userdata           = templatefile("${path.root}/user-data/ec2-userdata.sh", {})
-  tags               = var.tags
+  userdata = templatefile("${path.root}/user-data/ec2-userdata.sh", {
+    nagios_server_ip = module.nagios_server.private_ip
+  })
+  tags = var.tags
 }
